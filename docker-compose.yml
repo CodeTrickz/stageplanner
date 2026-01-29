@@ -65,6 +65,7 @@ services:
       - monitoring
     image: prom/prometheus:latest
     container_name: prometheus
+    user: "0:0"
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
@@ -73,8 +74,7 @@ services:
       - "--web.enable-lifecycle"
     volumes:
       - ./traefik/prometheus:/etc/prometheus
-    tmpfs:
-      - /prometheus
+      - prometheus_data:/prometheus
     labels:
       - "traefik.enable=true"
       - "traefik.http.services.prometheus.loadbalancer.server.port=9090"

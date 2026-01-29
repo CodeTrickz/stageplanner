@@ -21,6 +21,8 @@ import { apiFetch, useApiToken } from '../api/client'
 import { useWorkspace } from '../hooks/useWorkspace'
 import { useWorkspaceEvents } from '../hooks/useWorkspaceEvents'
 import { getWorkspacePermissions } from '../utils/permissions'
+import { addDays, dateFromYmdLocal, startOfWeekMonday, startOfWeekSunday, yyyyMmDdLocal } from '../utils/date'
+import { useSettings } from '../app/settings'
 
 type ServerPlanningItem = {
   id: string
@@ -39,11 +41,17 @@ export function TasksOverviewPage() {
   const navigate = useNavigate()
   const token = useApiToken()
   const { currentWorkspace } = useWorkspace()
+  const { weekStart } = useSettings()
   const permissions = getWorkspacePermissions(currentWorkspace?.role)
   const canEdit = permissions.canEdit
   const [q, setQ] = useState('')
   const [priority, setPriority] = useState<'all' | ServerPlanningItem['priority']>('all')
   const [status, setStatus] = useState<'all' | ServerPlanningItem['status']>('all')
+  const [dateFilter, setDateFilter] = useState<'all' | 'today' | 'week' | 'month'>('all')
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  })
   const [items, setItems] = useState<ServerPlanningItem[]>([])
   const [refreshTick, setRefreshTick] = useState(0)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -52,6 +60,15 @@ export function TasksOverviewPage() {
   const [bulkPriority, setBulkPriority] = useState<ServerPlanningItem['priority'] | ''>('')
   const [bulkLoading, setBulkLoading] = useState(false)
   const [bulkToast, setBulkToast] = useState<{ message: string; severity: 'success' | 'error' } | null>(null)
+
+  const now = new Date()
+  const today = yyyyMmDdLocal(now)
+  const todayDate = dateFromYmdLocal(today)
+  const todayLabel = todayDate.toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  
+  const weekStartDate = weekStart === 'sunday' ? startOfWeekSunday(now) : startOfWeekMonday(now)
+  const weekStartYmd = yyyyMmDdLocal(weekStartDate)
+  const weekEndYmd = yyyyMmDdLocal(addDays(weekStartDate, 6))
 
   useWorkspaceEvents((evt) => {
     if (evt.type === 'planning') setRefreshTick((v) => v + 1)
@@ -93,11 +110,25 @@ export function TasksOverviewPage() {
     return itemsSorted.filter((it) => {
       if (priority !== 'all' && it.priority !== priority) return false
       if (status !== 'all' && it.status !== status) return false
+      
+      // Date filter
+      if (dateFilter === 'today' && it.date !== today) return false
+      if (dateFilter === 'week' && (it.date < weekStartYmd || it.date > weekEndYmd)) return false
+      if (dateFilter === 'month') {
+        const itemMonth = it.date.slice(0, 7) // YYYY-MM
+        if (itemMonth !== selectedMonth) return false
+      }
+      
       if (!qq) return true
-      const hay = `${it.title} ${it.notes ?? ''} ${it.date} ${it.start}-${it.end}`.toLowerCase()
+      
+      // Enhanced search: also search in month names
+      const itemDate = dateFromYmdLocal(it.date)
+      const monthName = itemDate.toLocaleDateString('nl-NL', { month: 'long' })
+      const monthNameShort = itemDate.toLocaleDateString('nl-NL', { month: 'short' })
+      const hay = `${it.title} ${it.notes ?? ''} ${it.date} ${it.start}-${it.end} ${monthName} ${monthNameShort}`.toLowerCase()
       return hay.includes(qq)
     })
-  }, [itemsSorted, q, priority, status])
+  }, [itemsSorted, q, priority, status, dateFilter, today, weekStartYmd, weekEndYmd, selectedMonth])
 
   const grouped = useMemo(() => {
     const map = new Map<string, ServerPlanningItem[]>()
@@ -228,9 +259,14 @@ export function TasksOverviewPage() {
 
   return (
     <Box sx={{ display: 'grid', gap: { xs: 1.5, sm: 2 } }}>
-      <Typography variant="h5" sx={{ fontWeight: 800, fontSize: { xs: '1.125rem', sm: '1.25rem' } }}>
-        Taken-overzicht
-      </Typography>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'flex-start', sm: 'center' }} justifyContent="space-between">
+        <Typography variant="h5" sx={{ fontWeight: 800, fontSize: { xs: '1.125rem', sm: '1.25rem' } }}>
+          Taken-overzicht
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
+          {todayLabel}
+        </Typography>
+      </Stack>
 
       <Paper sx={{ p: { xs: 1.5, sm: 2 } }}>
         <Stack direction="column" spacing={{ xs: 1.5, sm: 2 }} sx={{ '@media (min-width:900px)': { flexDirection: 'row', alignItems: 'center' } }}>
@@ -248,6 +284,32 @@ export function TasksOverviewPage() {
               ),
             }}
           />
+
+          <TextField
+            select
+            label="Periode"
+            value={dateFilter}
+            onChange={(e) => setDateFilter(e.target.value as 'all' | 'today' | 'week' | 'month')}
+            size="small"
+            sx={{ width: { xs: '100%', md: 'auto' }, minWidth: { xs: '100%', md: 140 } }}
+          >
+            <MenuItem value="all">Alle dagen</MenuItem>
+            <MenuItem value="today">Vandaag</MenuItem>
+            <MenuItem value="week">Deze week</MenuItem>
+            <MenuItem value="month">Maand</MenuItem>
+          </TextField>
+
+          {dateFilter === 'month' && (
+            <TextField
+              type="month"
+              label="Selecteer maand"
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              size="small"
+              InputLabelProps={{ shrink: true }}
+              sx={{ width: { xs: '100%', md: 'auto' }, minWidth: { xs: '100%', md: 180 } }}
+            />
+          )}
 
           <TextField
             select
@@ -344,12 +406,18 @@ export function TasksOverviewPage() {
         </Paper>
       )}
 
-      {grouped.map(([date, list]) => (
-        <Paper key={date} variant="outlined" sx={{ p: 2 }}>
-          <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
-            <Typography sx={{ fontWeight: 900 }}>{date}</Typography>
-            <Chip size="small" label={list.length} />
-          </Stack>
+      {grouped.map(([date, list]) => {
+        const dateObj = dateFromYmdLocal(date)
+        const dateLabel = dateObj.toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+        const isToday = date === today
+        return (
+          <Paper key={date} variant="outlined" sx={{ p: 2, border: isToday ? 2 : 1, borderColor: isToday ? 'primary.main' : 'divider' }}>
+            <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
+              <Typography sx={{ fontWeight: 900, color: isToday ? 'primary.main' : 'text.primary' }}>
+                {dateLabel}
+              </Typography>
+              <Chip size="small" label={list.length} color={isToday ? 'primary' : 'default'} />
+            </Stack>
           <Box sx={{ display: 'grid', gap: 1, mt: 1 }}>
             {list.map((it) => (
               <Paper
@@ -399,7 +467,8 @@ export function TasksOverviewPage() {
             ))}
           </Box>
         </Paper>
-      ))}
+        )
+      })}
       <Snackbar open={!!bulkToast} autoHideDuration={4000} onClose={() => setBulkToast(null)}>
         <Alert onClose={() => setBulkToast(null)} severity={bulkToast?.severity || 'success'} sx={{ width: '100%' }}>
           {bulkToast?.message}

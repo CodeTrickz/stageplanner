@@ -704,10 +704,19 @@ app.post('/auth/register', rlAuthIp, asyncHandler(async (req, res) => {
 
   const { appVerifyUrl, apiVerifyUrl } = buildVerifyUrls(rawToken)
 
-  await sendMail({
+  // Send verification email (non-blocking: don't fail registration if mail fails)
+  sendMail({
     to: user.email,
     subject: 'Stage Planner: account activatie',
     text: `Activeer je account:\n${appVerifyUrl}\n\nDirecte link (als dit niet werkt):\n${apiVerifyUrl}\n\nDeze link is 24 uur geldig.`,
+  }).catch((err) => {
+    // Log mail errors but don't block registration
+    appendErrorLog({
+      ts: Date.now(),
+      type: 'mail_error',
+      message: `Mail failed for ${user.email}: ${err instanceof Error ? err.message : String(err)}`,
+      stack: err instanceof Error ? err.stack : undefined,
+    })
   })
 
   return res.json({ ok: true, message: 'verification_required' })

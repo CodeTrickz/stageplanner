@@ -11,12 +11,13 @@ function transportFromEnv() {
   const port = process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : 587
   const secure = process.env.SMTP_SECURE === 'true'
 
-  if (!host) return null
+  // Only use SMTP if host AND credentials are provided
+  if (!host || !user || !pass) return null
   return nodemailer.createTransport({
     host,
     port,
     secure,
-    auth: user && pass ? { user, pass } : undefined,
+    auth: { user, pass },
   })
 }
 

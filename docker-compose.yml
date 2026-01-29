@@ -10,7 +10,7 @@ services:
       - "--entrypoints.web.address=:80"
       - "--entrypoints.websecure.address=:443"
       - "--certificatesresolvers.letsencrypt.acme.tlschallenge=true"
-      - "--certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL}"
+      - "--certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?Set ACME_EMAIL in .env}"
       - "--certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json"
       - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
       - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
@@ -38,20 +38,20 @@ services:
       - ./traefik/logs:/var/log/traefik
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.traefik-dashboard.rule=Host(`${SUBDOMAIN:-traefik}.${DOMAIN}`)"
+      - "traefik.http.routers.traefik-dashboard.rule=Host(`${SUBDOMAIN:-traefik}.${DOMAIN:?Set DOMAIN in .env}`)"
       - "traefik.http.routers.traefik-dashboard.entrypoints=websecure"
       - "traefik.http.routers.traefik-dashboard.tls.certresolver=letsencrypt"
       - "traefik.http.routers.traefik-dashboard.service=api@internal"
       - "traefik.http.routers.traefik-dashboard.middlewares=auth"
       - "traefik.http.middlewares.auth.basicauth.users=${TRAEFIK_AUTH}"
       # Metrics endpoint
-      - "traefik.http.routers.metrics.rule=Host(`metrics.${DOMAIN}`)"
+      - "traefik.http.routers.metrics.rule=Host(`metrics.${DOMAIN:?Set DOMAIN in .env}`)"
       - "traefik.http.routers.metrics.entrypoints=websecure"
       - "traefik.http.routers.metrics.tls.certresolver=letsencrypt"
       - "traefik.http.routers.metrics.service=prometheus"
       - "traefik.http.routers.metrics.middlewares=auth"
       # Tracing endpoint (Jaeger dashboard - tracing zelf werkt niet in Traefik v3)
-      - "traefik.http.routers.tracing.rule=Host(`tracing.${DOMAIN}`)"
+      - "traefik.http.routers.tracing.rule=Host(`tracing.${DOMAIN:?Set DOMAIN in .env}`)"
       - "traefik.http.routers.tracing.entrypoints=websecure"
       - "traefik.http.routers.tracing.tls.certresolver=letsencrypt"
       - "traefik.http.routers.tracing.service=jaeger"
@@ -107,10 +107,15 @@ services:
       dockerfile: Dockerfile
     user: "0:0"
     environment:
-      - NODE_ENV=production
+      - NODE_ENV=${NODE_ENV:-production}
       - PORT=3001
       - DB_PATH=/app/data/prod.sqlite
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in .env (use a long random string)}
+      - TRUST_PROXY=${TRUST_PROXY:-1}
+      - SEED_ADMIN=${SEED_ADMIN:-false}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@app.be}
+      - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin}
       - APP_URL=${APP_URL:-https://${DOMAIN}}
       - CORS_ORIGIN=${CORS_ORIGIN:-https://${DOMAIN}}
       - SMTP_HOST=${SMTP_HOST:-}
@@ -119,9 +124,13 @@ services:
       - SMTP_USER=${SMTP_USER:-}
       - SMTP_PASS=${SMTP_PASS:-}
       - MAIL_FROM=${MAIL_FROM:-}
-      - JAEGER_SERVICE_NAME=stageplanner-backend
-      - JAEGER_AGENT_HOST=jaeger
-      - JAEGER_AGENT_PORT=6831
+      - REFRESH_EXPIRES_DAYS=${REFRESH_EXPIRES_DAYS:-30}
+      - CACHE_TTL_SECONDS=${CACHE_TTL_SECONDS:-30}
+      - NOTIFICATIONS_SOON_DAYS=${NOTIFICATIONS_SOON_DAYS:-1}
+      - NOTIFICATIONS_JOB_INTERVAL_MS=${NOTIFICATIONS_JOB_INTERVAL_MS:-3600000}
+      - JAEGER_SERVICE_NAME=${JAEGER_SERVICE_NAME:-stageplanner-backend}
+      - JAEGER_AGENT_HOST=${JAEGER_AGENT_HOST:-jaeger}
+      - JAEGER_AGENT_PORT=${JAEGER_AGENT_PORT:-6831}
     volumes:
       # Persist sqlite + logs on the host so you can inspect `backend/data/mails.log`, etc.
       - ./backend/data:/app/data
